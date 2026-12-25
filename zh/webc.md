@@ -1,78 +1,35 @@
-# WebC 组件开发与审查规范
+# WebC 组件开发规范
 
-通用写法见 [箭头函数与数字常量](./js.md#2-声明与函数)、[位置参数与返回值](./js.md#31-位置参数)、[注册与任务选项](./js.md#32-注册与任务选项)、[模块化与摇树](./js.md#5-模块化与摇树)。中文文档、演示编写与翻译发布流程见 [组件文档与演示规范](./uiDoc.md)。
+配套规范：[JS 规范](./js.md)、[模块拆分与复用](./reuse.md)、[文档与演示](./uiDoc.md)、[三维资产与工具](./3d.md)。
 
-## 分层与复用
+## 分层与挂载
 
-- 先用 `codegraph explore "<符号名或问题>"` 查实现和调用方，外部仓库同样处理。
-- `pkg/` 放原语和构建工具，`ui/` 放可分发模块，`site/` 只拼装。小驼峰纯 JS 工具无样式和演示，大驼峰用于基础样式和交互组件。
-- 同一行为或样式出现两次，优先提到 `ui/`。变体共用状态、键盘操作和清理逻辑。私有实现就近拆分，演示共用代码放 `ui/_demo/`。
-- 新组件先登记 [GROUP_LI](../site/compGroup.js)，再运行 `bun new <Comp>`。新分组在 [proto.js](../site/proto.js) 追加编号和 `T_KEY_LI`，原编号不变，按序同步 [context.js](../site/entry/context.js) 和 [中文词典](../site/i18n/zh/_.nt)。安装依赖用 `bun i` 或 `bun i -D`。
+- `pkg/` 放原语与构建工具，`ui/` 放可分发模块，`site/` 只拼装；演示共用代码放 `ui/_demo/`。
+- 新分组在 [proto.js](../site/proto.js) 追加编号与 `T_KEY_LI`（原编号不变），同步 [context.js](../site/entry/context.js) 与 [中文词典](../site/i18n/zh/_.nt)。
+- 交互组件 `ui/<Comp>/_.js` 导出挂载函数，内嵌与弹窗共用挂载逻辑；`Box.js` 用 [boxDialog](../ui/Box/_.js) 返回业务结果，`boxOpen` 通过返回 `true`、取消或关闭返回 `false`。
+- 未注册入口隐藏，单选项直接进入；实体用稳定业务 ID。同步文案与数据用 `init` 原地更新，独立状态用 `setActive` 等方法，换语言用 `$i18n` 并保留输入、焦点、选择与进度。
+- 节点与事件复用 [dom](../ui/dom/_.js)，用 `$unPush`、`$un` 或 `$unRoot` 幂等清理并释放临时 URL。
 
-## 创建纯 JS 组件
+## 指针输入
 
-1. 先对照两个实际调用方，提取共同的计算、状态或资源管理。能扩展现有组件时就近复用。仅单个组件使用的辅助函数放在组件内部。
-2. 在 WebC 仓库的 `site/compGroup.js` 中把小驼峰名称登记到合适的分类。通用脚本用 `cat_js`。然后在仓库根目录运行 `bun new motionCurve`。首字母小写时，[脚手架](../pkg/cli/src/cmd/new.js) 只生成 `ui/motionCurve/_.js` 和 `ui/motionCurve/i18n/zh/README.md`，不生成样式、演示或词典。已有目录不会被覆盖。
-3. 替换示例函数，按[模块化与摇树](./js.md#5-模块化与摇树)导出。单一功能用默认导出，独立能力分别具名导出。调用方直接从定义文件导入。纯计算不依赖页面、样式或图形设备。需要监听时在调用时订阅，返回可重复执行的注销函数。
-4. 同步迁移调用方和测试，清除旧实现。下游站点通过 `ext/webc/` 引用，在站点根目录运行 `bun run link` 和 `bun run link --check`，核对新增与传递依赖。
-5. 中文文档与翻译发布流程见 [组件文档与演示规范](./uiDoc.md)。
-6. 用单元测试验证公开行为，用分发测试验证独立导入、依赖边界与体积。在使用该脚本的组件或页面中验收交互。
+- 指针移动统一从 [dom/point.js](../ui/dom/point.js) 默认导入 `pointOn`：全页用 `pointOn(document, move)`，局部用 `pointOn(host, move)`；两者都需要时只订阅全页并在回调内判断区域。
+- 拖拽复用 [dom/pointer.js](../ui/dom/pointer.js)。回调读取 `clientX`、`clientY` 与 `pointerId`，动画每帧只换算一次坐标；注销函数交给 `$un` 或 `$unRoot`。
 
-例如，字幕和立体字标都可以按需导入 [ease](../ui/ease/_.js)。字号适配和逐字显示共用 [textSegment](../ui/textSegment/_.js)，各自决定如何处理标点和缺少分词器的环境。
+## 按需加载与样式
 
-```js
-import { ramp } from '../ease/_.js'
-
-const opacity = ramp(time, 0.2, 0.8)
-```
-
-## 挂载与更新
-
-- 交互组件的 `ui/<Comp>/_.js` 导出挂载函数。内嵌和弹窗共用挂载逻辑。`Box.js` 用 [boxDialog](../ui/Box/_.js) 返回业务结果，`boxOpen` 等待验证，验证通过返回 `true`，关闭或取消返回 `false`。
-- 未注册的入口隐藏，只有一种选择时直接进入。用稳定业务 ID 标识实体，区分账号、渠道、显示名和列表下标。
-- 同步变化的文案和数据用实例 `init` 原地更新，独立状态用 `setActive` 等方法。换语言用 `$i18n`，保留输入、焦点、选择和进度。
-- 节点和事件复用 [dom](../ui/dom/_.js)。用 `$unPush` 收集可选句柄，`$un` 或 `$unRoot` 统一清理。卸载须幂等，只释放本实例资源。换图和卸载时释放临时 URL。
-
-## 指针移动
-
-- 全页只用一个 `point` 输入源。从 [dom/point.js](../ui/dom/point.js) 默认导入 `pointOn`。组件、站点、演示和预览页禁止直接监听原生指针、鼠标或触摸移动事件，也禁止用事件属性、别名或字符串拼接绕过。原生输入和兼容处理集中在共享模块。
-- 全页跟随用 `pointOn(document, move)`，局部跟随用 `pointOn(host, move)`。两者都需要时只订阅全页，在回调中判断指针所在区域。拖拽复用 [dom/pointer.js](../ui/dom/pointer.js)，按下、捕获和取消仍由组件管理。
-- 回调用 `clientX`、`clientY` 读取位置，用 `pointerId` 区分触点。动画只记录最新位置，每帧统一换算一次坐标。把订阅返回的注销函数交给 `$un` 或 `$unRoot`，最后一个订阅退出时释放全局监听。
-- 迁移时删除旧监听、解绑、事件常量和转发代码，同步更新演示、测试与文档。重新构建后检查产物，验证多个组件共用同一输入源、局部过滤和卸载清理。
-
-## 按需加载
-
-- 从最小入口追踪静态依赖。纯计算、状态订阅与视图分开。只读标题用 [mdBrief](../ui/markdown/_.js)，避免引入 `Md` 样式。菜单、弹窗、编解码器随使用它们的功能加载。
-- 用 [loadOnce](../ui/preload/_.js) 合并同一模块的并发加载，失败可重试。需要同步读取已加载结果时用 `preload`。通过 `onIntent` 在悬停、聚焦或按下时预热。
-- 等待统一用 [Load](../ui/Load/_.js)。内容和弹窗分别用 [lazyView、lazyDialog](../ui/lazyMount/_.js)。弹窗容器尚未创建时用 `$loadWait`。完成、失败或取消时清除加载提示和忙碌状态。
-- 查询换源或卸载时取消旧请求，动态导入完成后检查实例是否仍有效。防止重复提交。已提交的账号操作继续执行，成功后通知会话订阅方，禁止回写已关闭的视图。
-
-## 布局与样式
-
-- [样式](../i18n/zh/styl.md) 限定在组件根类下。通过 JS 引入所需基础样式，局部差异用 CSS 变量。保留原生嵌套，用 `:is()` 合并相同样式，检查发布后是否重复内联 SVG。
-- 单轴用 Flex 和 `gap`，可收缩项设 `min-width: 0`，固定图标设 `flex: none`。多列用 Grid 和 `minmax(0, 1fr)`，侧栏宽度受容器和自身上限约束，隐藏时移除轨道和间距。
-- 方向和缩进用逻辑属性，固定比例用 `aspect-ratio`，显隐优先用 `:empty`、`:has()` 等状态选择器。仅在交互依赖实测尺寸时监听布局。长文本换行或省略，禁止用整页裁剪掩盖溢出。
+- 最小入口追踪静态依赖，纯计算、状态订阅与视图分离；只读标题用 [mdBrief](../ui/markdown/_.js)。
+- 并发加载用 [loadOnce](../ui/preload/_.js)，预热用 `onIntent`，等待用 [Load](../ui/Load/_.js)，延迟内容与弹窗用 [lazyView、lazyDialog](../ui/lazyMount/_.js)。换源或卸载时取消旧请求，已提交的账号操作完成后通知订阅方，禁止回写已关闭视图。
+- 样式限定在组件根类下，局部差异用 CSS 变量，保留原生嵌套并用 `:is()` 合并。单轴用 Flex 与 `gap`（可收缩项 `min-width: 0`，图标 `flex: none`），多列用 Grid 与 `minmax(0, 1fr)`，方向与缩进用逻辑属性，固定比例用 `aspect-ratio`，显隐优先用状态选择器。
 
 ## 业务适配
 
-- 先用[演示](../i18n/zh/demo.md)和可复现的本地数据跑通正式回调，禁用真实账号和全局网络拦截。视图只调用注入的业务回调。地址、凭证、协议转换和 SDK 留在适配层，组件禁止反向依赖适配器、默认配置或演示。
-- `higen -j ui` 生成 `ui/<Comp>.hix/api.js` 和 `api.d.ts`，在同目录的 `_.js` 注册回调。生成代码与站点共用 [hix](../ui/hix/_.js)，`@i18n.site/icode` 只做编解码和代码生成。
-- `default.js` 只相对导入本模块或其他模块的 `_.js`。站点按需组合绑定，或在[入口](../site/entry/app.js)调用一次 [api.init(url)](../ui/api/i18n/zh/README.md)，切换前注销。
-- [账号操作](../ui/Auth/i18n/zh/README.md)只收业务参数。[验证码](../ui/Captcha/i18n/zh/README.md)发送与校验传 `AbortSignal`，关闭时取消。按请求绑定重试，答案随[原 RPC](../ui/Captcha.hix/i18n/zh/README.md) 提交，网络异常直接抛出。
+- 先用演示与本地数据跑通正式回调，视图只调用注入的业务回调；地址、凭证、协议转换与 SDK 留在适配层。
+- `higen -j ui` 生成 `ui/<Comp>.hix/api.js` 与 `api.d.ts`，同目录 `_.js` 注册回调；生成代码共用 [hix](../ui/hix/_.js)。
+- `default.js` 只相对导入本模块或其他模块的 `_.js`；站点按需绑定或在入口调用一次 `api.init(url)`。
+- 验证码发送与校验传 `AbortSignal`，关闭时取消，答案随原 RPC 提交，网络异常直接抛出。
 
-## 验收
+## 验收与 Safari 排查
 
-- [组件测试](../test/ui.component.test.js)只验证行为、状态、数据流和资源清理：独立与组合启用、重复注册、重试、取消、请求中止、按账号或实例隔离、焦点与键盘操作、换语言后内容更新、换挂载和卸载清理。意外业务请求应使测试失败，适配层单独模拟响应。
-- 不测试文案和翻译。按钮文字、提示语、占位符、`aria-label`、`title`、错误提示、日期月份名称和演示文案的具体字面值都属于词典或演示内容，修改文案或补翻译不应导致测试失败。换语言只验证内容已刷新，并且输入、焦点、选择和进度保留，不断言具体译文。
-- 不测试静态标记、样式细节和内部实现。标签层级、类名组合、精确尺寸或颜色不属于组件契约，除非该计算或状态本身是对外行为（例如裁剪比例或定位算法）。不重复测试浏览器和第三方库自身的行为。
-- 固定构建参数，对 `dl → pub` 产物按最小和完整用法二次打包。分别记录首屏静态依赖和全部产物的压缩、gzip 字节数，检查多余动态包。把依赖边界和体积预算写入[分发测试](../test/dist.test.js)。
-- 运行 `bun test`，目录或依赖变化时核对分类、安装和分发。用 `bun dev <Comp>` 或 `bun dev` 在 `http://127.0.0.1:3000` 检查 1280×800、390×844、断点两侧和 RTL，核对交互、溢出、控制台与网络请求。
-- 代码注释用英文。文档、演示词条与翻译发布流程见 [组件文档与演示规范](./uiDoc.md)。
-
-## Safari 调试与优化流程
-
-3D 着色器校验、基准、截图对比、站点冷启动验收及 `safaridriver` 自动启用权限已固化进 `webc-3d`，完整流程见 [3D 资产与工具使用规范](./3d.md)。普通组件与样式排查需额外核对：
-
-- 冷启动竞态：依赖 `getComputedStyle` 读取外链样式或 CSS 变量时，若样式表尚未挂载需等待就绪或超时回退，勿因首次同步读取为空永久放弃挂载。
-- 字体与排版：`Range` 测量驱动的文字动效需监听 `ResizeObserver`、`document.fonts` 与字号变量变化并及时重测，结束时注销监听；`background-clip: text` 的 `@supports` 查询同时兼容 `-webkit-background-clip: text`。
-- 描边与交互：`stroke-dasharray` 搭配圆帽路径时使用 `'1 2'` 并在进度为 0 时置透明，避免残留圆点；Safari 无 `pointerrawupdate`，需验证 `dom/point.js` 的鼠标与触屏回退在悬停、拖拽与点击下表现一致。
+- [组件测试](../test/ui.component.test.js)只验证行为、状态、数据流与清理，不断言具体译文、静态标记或内部实现。依赖边界与体积预算写入 [分发测试](../test/dist.test.js)。
+- 运行 `bun test` 与 `bun run check`；用 `bun dev <Comp>` 检查 `1280×800`、`390×844`、断点两侧与 RTL。
+- 冷启动读取 `getComputedStyle` 时等待样式表就绪或回退；`Range` 驱动动效监听 `ResizeObserver`、`document.fonts` 与字号变化；`background-clip: text` 同时兼容 `-webkit-background-clip: text`；圆帽描边配 `stroke-dasharray: '1 2'` 并在进度为 0 时置透明。
